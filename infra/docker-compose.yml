@@ -1,0 +1,90 @@
+# Standalone stack for the CA workbench.
+#
+# Three services: Postgres, a local LLM (Ollama), and the API. All product logic
+# lives in services/api so the frontend stays replaceable.
+#
+# pgvector is used from day one so the knowledge-base RAG module needs no
+# database migration later.
+
+name: ca-workbench
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-ca}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in infra/.env}
+      POSTGRES_DB: ${POSTGRES_DB:-ca_workbench}
+    ports:
+      # Exposed so you can point a SQL client at it during development.
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ca} -d ${POSTGRES_DB:-ca_workbench}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  # Local open-source model. No API key, no data leaving the machine.
+  # Pull the model once after first start:
+  #   docker compose exec ollama ollama pull qwen2.5:3b-instruct
+  ollama:
+    image: ollama/ollama:0.5.7
+    restart: unless-stopped
+    ports:
+      - "${OLLAMA_PORT:-11434}:11434"
+    volumes:
+      - ollama:/root/.ollama
+    environment:
+      # Unload the model after 5 idle minutes. On an 8 GB box, holding weights
+      # resident starves Postgres and the dev server.
+      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-5m}
+      # One request at a time; parallel decoding multiplies KV-cache memory.
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  api:
+    build:
+      context: ../services/api
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-ca}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-ca_workbench}
+      AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET in infra/.env}
+      APP_ENV: ${APP_ENV:-development}
+
+      LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
+      LLM_TIMEOUT: ${LLM_TIMEOUT:-600}
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b-instruct}
+      OLLAMA_CONTEXT: ${OLLAMA_CONTEXT:-16384}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      CLAUDE_MODEL: ${CLAUDE_MODEL:-claude-sonnet-5}
+
+      OCR_ENABLED: ${OCR_ENABLED:-true}
+      OCR_DPI: ${OCR_DPI:-200}
+      OCR_LANGUAGE: ${OCR_LANGUAGE:-eng}
+    ports:
+      - "${API_PORT:-8000}:8000"
+    volumes:
+      # Bind mount + --reload for fast iteration. Drop this for production.
+      - ../services/api/app:/srv/app:ro
+      - api-storage:/srv/storage
+    depends_on:
+      db:
+        condition: service_healthy
+      ollama:
+        condition: service_started
+
+volumes:
+  pgdata:
+  api-storage:
+  ollama:

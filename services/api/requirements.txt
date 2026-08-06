@@ -1,0 +1,20 @@
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+asyncpg==0.30.0
+pydantic==2.10.4
+python-multipart==0.0.20
+httpx==0.28.1
+
+# Optional provider. The default (Ollama) is reached over plain HTTP via httpx,
+# so this is only needed if LLM_PROVIDER=anthropic.
+anthropic==0.42.0
+
+# Document extraction
+pdfplumber==0.11.4
+openpyxl==3.1.5
+
+# OCR for scanned statements and photos.
+# pypdfium2 rasterises PDF pages without needing poppler installed.
+pytesseract==0.3.13
+pypdfium2==4.30.0
+Pillow==11.1.0
