@@ -35,6 +35,25 @@ deliberately dropped when the product became single-practitioner.
 
 ## Run it
 
+**New machine? Use [`SETUP.md`](SETUP.md)** - a step-by-step guide that assumes
+no prior experience, with a troubleshooting table. The short version is:
+
+```powershell
+git clone https://github.com/mirzaasim2001/CA_firm.git
+cd CA_firm
+.\setup.ps1          # checks prerequisites, generates config, starts everything
+cd apps\web
+npm run dev
+```
+
+Then open http://localhost:3000.
+
+`setup.ps1` exists because the config files hold passwords and so are not stored
+in the repo - every machine generates its own. Running it twice is safe.
+
+<details>
+<summary>Manual steps, if you prefer to do it by hand</summary>
+
 Needs Docker Desktop running, plus Node 20+ for the frontend.
 
 ```powershell
@@ -70,6 +89,8 @@ docker compose exec ollama ollama pull qwen2.5:3b-instruct
 Without any model the calendar, clients and the reconciliation matcher still
 work; the rest returns a clear 503.
 
+</details>
+
 **New here? Read [`docs/how-to-use.md`](docs/how-to-use.md)** — a plain-English
 walkthrough of every feature with real observed output.
 
@@ -102,16 +123,17 @@ alone.
 > effective `due_date`, so recording an extension never loses what the law
 > originally said. Treat generated dates as a baseline to verify, not gospel.
 
-### The four tools
+### The five tools
 
 | Tool | Status | Notes |
 | --- | --- | --- |
+| Documents → Excel register | **Working** | Invoice batch → purchase/sales register .xlsx |
 | GST reconciliation | **Working, no model needed** | Matching is fully deterministic |
 | Bank statement parser | **Working** | PDF/CSV/XLSX **and scans/photos via OCR** |
 | Knowledge assistant | **Working** | Answers from your SOPs, with citations |
 | Working-paper review | **Working** | First-pass mechanical error check |
 
-All four were tested end-to-end against the local 3B model. See
+All five were tested end-to-end against the local 3B model. See
 [`docs/how-to-use.md`](docs/how-to-use.md) for observed output and an honest
 assessment of where the small model falls short.
 
@@ -136,6 +158,14 @@ exactly — a scanned PDF then parsed to the rupee (debits 117,236.00, credits
 text layer is found; the text-layer path is always tried first because it is
 exact and free. OCR'd statements are flagged as such, because OCR is lossy.
 
+**Registers are validated, not just extracted.** Every invoice in a batch is
+checked by arithmetic: the GSTIN's check digit (verified against the GSTN
+algorithm — a property test confirms no single-character typo survives), whether
+the invoice foots, whether the tax split is internally consistent, and whether
+place of supply agrees with the supplier's state. Failures go on their own
+"Needs review" sheet. These catch the *supplier's* errors as much as the
+model's.
+
 ---
 
 ## Layout
@@ -146,13 +176,16 @@ services/api/            The product
     periods.py           Indian FY arithmetic (Apr-Mar, quarters, AY)
     compliance.py        Obligation catalogue + due-date rules
   app/ai/                llm (provider switch), ocr, bank_parser, recon,
-                         ask, working_paper
-  app/routers/           auth, clients, filings, tools
+                         documents (invoices), excel (workbooks), ask,
+                         working_paper
+  app/routers/           auth, clients, filings, tools, registers
   app/schema.sql         Postgres schema, applied on startup
-  tests/                 53 tests; make_fixtures.py builds sample statements
+  tests/                 91 tests; make_fixtures.py builds sample statements
 apps/web/                Next.js client - replaceable
 infra/                   docker-compose + .env
-docs/                    API reference, licensing
+setup.ps1                One-command setup for a new machine
+SETUP.md                 Step-by-step setup guide, no experience assumed
+docs/                    Usage guide, API reference, licensing
 ```
 
 ### Tests
@@ -162,11 +195,13 @@ docker run --rm -v "${PWD}\services\api:/work" -w /work ca-workbench-api `
   sh -c "pip install -q pytest && python -m pytest tests -q"
 ```
 
-53 tests, all passing (run them with the `ca-workbench-api` image, which has the
+91 tests, all passing (run them with the `ca-workbench-api` image, which has the
 dependencies). They cover the rules that are easy to get wrong - FY boundaries,
 TDS Q4 falling on 31 May, March TDS getting until 30 April, advance tax falling
-*inside* its own FY, QRMP's state stagger - plus the bank-parser guards: the
-balance check and the debit/credit direction repair.
+*inside* its own FY, QRMP's state stagger - plus the guards that make model
+output safe: the bank balance check, the debit/credit direction repair, the
+statement chunking, and GSTIN checksum conformance against the official
+algorithm.
 
 ---
 
