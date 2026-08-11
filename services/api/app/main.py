@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from . import db
 from .ai import llm, ocr
 from .config import settings
-from .routers import auth, clients, filings, tools
+from .routers import auth, clients, filings, registers, tools
 
 
 @asynccontextmanager
@@ -42,6 +42,7 @@ app.include_router(auth.router)
 app.include_router(clients.router)
 app.include_router(filings.router)
 app.include_router(tools.router)
+app.include_router(registers.router)
 
 
 @app.get("/health", tags=["meta"])

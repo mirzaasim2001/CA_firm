@@ -117,12 +117,57 @@ was filed after the original due date.
 
 ---
 
-## Part 2 — The four tools
+## Part 2 — The five tools
 
-Open **Tools**. The header tells you what's running: *"Local model ·
+Open **Tools**. Every tool that produces data has a green **Download Excel** button. The header tells you what's running: *"Local model ·
 qwen2.5:3b-instruct · OCR ready"*.
 
-### Tool 1 — GST reconciliation (the best one, and it needs no AI)
+### Tool 1 — Documents to Excel register (the biggest time-saver)
+
+**The problem it solves:** a client sends 40 vendor invoices as PDFs, scans and
+WhatsApp photos. Someone has to key each one into a purchase register before
+GSTR-3B can be filed. That is hours per client per month, and it is where
+transcription errors get into the books.
+
+**How to use it:** Tools —> "Documents to Excel register". Pick the client,
+choose **Purchase (ITC)** or **Sales (GSTR-1)**, select all the files at once
+(up to 40), press **Build register**. When it finishes, press **Download Excel**.
+
+**What you get** — a formatted .xlsx with three sheets:
+
+| Sheet | What's on it |
+| --- | --- |
+| **Summary** | Totals that must agree to GSTR-3B: taxable value, CGST, SGST, IGST, cess, invoice total |
+| **Register** | Every invoice, one row each, ready to paste into your working file |
+| **Needs review** | Only the invoices that failed a check — your actual to-do list |
+
+Amounts are real numbers with Indian digit grouping (12,34,567.89), totals are
+**live SUM formulas** so they stay correct if you add or delete rows, and the
+header row is frozen with filters on.
+
+**The checks that make it trustworthy.** Every invoice is validated by
+arithmetic, not by the AI:
+
+- **GSTIN check digit.** The 15th character of a GSTIN is a checksum over the
+  first 14. A typo or a misread fails it — caught here rather than by the GST
+  portal rejecting your return.
+- **Does the invoice foot?** taxable value + all taxes must equal the invoice
+  total. This catches the most common real error: a tax-inclusive figure
+  recorded as the taxable value.
+- **Is the tax split consistent?** CGST+SGST for intra-state, IGST for
+  inter-state, never both. CGST and SGST must be equal halves.
+- **Place of supply vs supplier state.** A Maharashtra supplier charging
+  CGST/SGST on a Karnataka supply should have charged IGST — an ITC problem.
+- **Missing GSTIN, invoice number or date** — all block an ITC claim.
+
+Anything that fails lands on the "Needs review" sheet with the reason spelled
+out. These catch *the supplier's* errors as well as the AI's — both are things
+you need to know before claiming input credit.
+
+**Everything else exports too.** The bank statement parser and the GST
+reconciliation each have a green **Excel** button on their results.
+
+### Tool 2 — GST reconciliation (needs no AI at all)
 
 **What it does:** compares GSTR-2B against your purchase register and tells you
 exactly what doesn't line up.
@@ -168,7 +213,7 @@ The AI only writes plain-English reasons for the discrepancies the engine has
 already found and measured. If the AI is off, you still get the full
 reconciliation.
 
-### Tool 2 — Bank statement parser
+### Tool 3 — Bank statement parser
 
 **What it does:** turns any bank's statement — PDF, CSV, Excel, **a scan, or a
 photo from your phone** — into clean transaction rows.
@@ -220,7 +265,7 @@ stored.
 **Limits:** ~25 MB per file, up to 30 pages OCR'd. Old `.xls` isn't supported —
 re-save as `.xlsx`.
 
-### Tool 3 — Knowledge assistant
+### Tool 4 — Knowledge assistant
 
 **What it does:** answers questions from *your own* SOPs and reference material,
 with citations.
@@ -251,7 +296,7 @@ question, it says so and stops. It will not guess at a deadline from general
 knowledge. A confidently wrong answer about a statutory date is worse than no
 answer.
 
-### Tool 4 — Working-paper review
+### Tool 5 — Working-paper review
 
 **What it does:** a first-pass mechanical check before a senior spends time on
 judgement. Casting errors, schedules that don't agree to the trial balance,

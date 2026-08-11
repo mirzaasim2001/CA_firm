@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import csv
 import io
+import logging
 import re
 from dataclasses import dataclass, field
 from datetime import date
@@ -25,20 +26,44 @@ from typing import Any
 from . import llm, ocr
 from .recon import to_date, to_float
 
+log = logging.getLogger(__name__)
+
 MAX_CHARS = 120_000
 """Cap on extracted text sent to the model - a long statement is chunked instead."""
 
-CHUNK_CHARS = 6_000
-"""Roughly 30-40 transaction rows worth of text per model call.
+CHUNK_CHARS = 2_000
+"""Roughly 15-20 transaction rows worth of text per model call.
 
-This is the actual fix for real statements timing out: sending a whole 100+
-transaction statement as one prompt made a single Ollama request run past 10
-minutes and get killed (observed: a real HDFC PDF hit Ollama's own request
-timeout and returned 500 after exactly 10m0s). Chunking bounds every individual
-call to roughly this size regardless of how long the statement is, so total
-processing time grows with the number of chunks rather than hitting a hard wall
-on any one of them.
+Two problems drove this number down. First, sending a whole 100+ transaction
+statement as one prompt made a single Ollama request run past 10 minutes and get
+killed (observed: a real PDF hit Ollama's own request timeout, 500 after exactly
+10m0s). Second - and less obvious - a small model given a 40-row chunk quietly
+returns only the first ~15 rows and stops, producing output that looks complete
+but silently drops most of the statement (observed: 25 of 70 rows extracted).
+
+Small chunks fix both. `verify_completeness` then catches whatever still slips
+through.
 """
+
+MIN_EXTRACTION_RATIO = 0.8
+"""Retry a chunk if the model returned fewer than this share of its visible rows."""
+
+MAX_RETRY_DEPTH = 2
+
+DATE_LINE_RE = re.compile(
+    r"^\s*\|?\s*(\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}-\d{2}-\d{2})\b"
+)
+
+
+def count_probable_rows(text: str) -> int:
+    """How many transaction rows a human would see in this text.
+
+    Every bank statement row starts with a date. Counting those gives a
+    deterministic expectation to check the model against - the model cannot
+    talk us out of a number we derived ourselves. This is what turns silent
+    truncation into a detectable, retryable failure.
+    """
+    return sum(1 for line in text.splitlines() if DATE_LINE_RE.match(line))
 
 
 @dataclass
@@ -69,6 +94,7 @@ class ParsedStatement:
     balance_check_ok: bool | None
     balance_check_note: str | None
     used_ocr: bool = False
+    extraction_note: str | None = None
 
 
 # ------------------------------------------------------------- extraction
@@ -281,18 +307,67 @@ async def parse(filename: str, content: bytes) -> ParsedStatement:
     chunks = split_into_chunks(text)
     results: list[dict] = []
     for chunk in chunks:
-        data = await llm.complete_json(
-            system=system,
-            prompt=f"{SCHEMA_HINT}\n\nStatement:\n{chunk}",
-            max_tokens=16384,
-        )
-        if isinstance(data, dict):
-            results.append(data)
+        results.extend(await _parse_chunk(system, chunk))
 
     if not results:
         raise ValueError("Model did not return a statement object")
 
-    return _build(results, used_ocr=used_ocr)
+    statement = _build(results, used_ocr=used_ocr)
+
+    # Final completeness check across the whole document, so a shortfall the
+    # per-chunk retries couldn't recover is still surfaced rather than hidden.
+    expected = count_probable_rows(text)
+    got = len(statement.transactions)
+    if expected and got < expected * MIN_EXTRACTION_RATIO:
+        statement.extraction_note = (
+            f"Only {got} of about {expected} visible transaction rows were "
+            f"extracted. Treat this statement as incomplete and check it against "
+            f"the original before using the figures."
+        )
+    return statement
+
+
+async def _parse_chunk(
+    system: str, chunk: str, depth: int = 0
+) -> list[dict]:
+    """Parse one chunk, splitting and retrying if the model under-extracts.
+
+    A small model handed too many rows returns a well-formed object containing
+    only the first handful - no error, nothing obviously wrong. Comparing
+    against the deterministic row count catches that; halving the chunk and
+    retrying usually recovers it.
+    """
+    data = await llm.complete_json(
+        system=system,
+        prompt=f"{SCHEMA_HINT}\n\nStatement:\n{chunk}",
+        max_tokens=16384,
+    )
+    if not isinstance(data, dict):
+        return []
+
+    expected = count_probable_rows(chunk)
+    got = len(data.get("transactions") or [])
+
+    if depth >= MAX_RETRY_DEPTH or not expected or got >= expected * MIN_EXTRACTION_RATIO:
+        return [data]
+
+    halves = split_into_chunks(chunk, max_chars=max(len(chunk) // 2, 400))
+    if len(halves) < 2:
+        # Can't subdivide further - keep what we got rather than lose it.
+        return [data]
+
+    log.info(
+        "Chunk under-extracted (%s of ~%s rows); retrying as %s pieces",
+        got, expected, len(halves),
+    )
+    recovered: list[dict] = []
+    for half in halves:
+        recovered.extend(await _parse_chunk(system, half, depth + 1))
+
+    # Only prefer the retry if it actually found more.
+    if sum(len(r.get("transactions") or []) for r in recovered) > got:
+        return recovered
+    return [data]
 
 
 def _build(chunk_results: list[dict], used_ocr: bool = False) -> ParsedStatement:

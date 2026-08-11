@@ -194,6 +194,7 @@ class BankStatementOut(BaseModel):
     status: str
     balance_check_ok: bool | None
     used_ocr: bool = False
+    extraction_note: str | None = None
     error: str | None
     created_at: datetime
     transaction_count: int = 0
@@ -263,3 +264,44 @@ class AskResponse(BaseModel):
     citations: list[Citation] = []
     grounded: bool
     """False when no knowledge-base material matched - treat the answer as weak."""
+
+
+# --------------------------------------------------- document batches
+
+
+class ExtractedInvoiceOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    source_file: str
+    party_name: str | None = None
+    gstin: str | None = None
+    invoice_no: str | None = None
+    invoice_date: date | None = None
+    taxable_value: float | None = None
+    cgst: float | None = None
+    sgst: float | None = None
+    igst: float | None = None
+    cess: float | None = None
+    total_value: float | None = None
+    place_of_supply: str | None = None
+    hsn_sac: str | None = None
+    reverse_charge: bool = False
+    confidence: float | None = None
+    used_ocr: bool = False
+    issues: list[str] = []
+
+
+class BatchOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    client_id: UUID
+    client_name: str | None = None
+    kind: str
+    status: str
+    summary: dict[str, Any] | None = None
+    error: str | None = None
+    created_at: datetime
+    invoice_count: int = 0
+
+
+class BatchDetail(BatchOut):
+    invoices: list[ExtractedInvoiceOut] = []

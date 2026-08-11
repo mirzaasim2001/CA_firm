@@ -135,7 +135,12 @@ async def parse_bank_statement(
 
     # A statement whose rows don't foot to the closing balance is held for review
     # rather than being presented as clean data.
-    final_status = "parsed" if parsed.balance_check_ok is not False else "needs_review"
+    incomplete = parsed.extraction_note is not None
+    final_status = (
+        "needs_review"
+        if parsed.balance_check_ok is False or incomplete
+        else "parsed"
+    )
 
     await db.execute(
         """
@@ -143,13 +148,13 @@ async def parse_bank_statement(
             bank_name=$2, account_masked=$3, period_from=$4, period_to=$5,
             opening_balance=$6, closing_balance=$7, status=$8::parse_status,
             model_used=$9, balance_check_ok=$10, error=$11, used_ocr=$12,
-            parsed_at=now()
+            extraction_note=$13, parsed_at=now()
         WHERE id=$1
         """,
         statement_id, parsed.bank_name, parsed.account_masked, parsed.period_from,
         parsed.period_to, parsed.opening_balance, parsed.closing_balance,
         final_status, llm.model_name(), parsed.balance_check_ok,
-        parsed.balance_check_note, parsed.used_ocr,
+        parsed.balance_check_note, parsed.used_ocr, parsed.extraction_note,
     )
 
     for t in parsed.transactions:
@@ -179,7 +184,7 @@ async def list_bank_statements(
         SELECT b.id, b.client_id, b.bank_name, b.account_masked, b.period_from,
                b.period_to, b.opening_balance, b.closing_balance,
                b.status::text AS status, b.balance_check_ok, b.error, b.used_ocr,
-               b.created_at, count(t.id) AS transaction_count
+               b.extraction_note, b.created_at, count(t.id) AS transaction_count
         FROM bank_statement b
         JOIN client c ON c.id = b.client_id
         LEFT JOIN bank_transaction t ON t.statement_id = b.id
@@ -200,7 +205,7 @@ async def get_bank_statement(
         SELECT b.id, b.client_id, b.bank_name, b.account_masked, b.period_from,
                b.period_to, b.opening_balance, b.closing_balance,
                b.status::text AS status, b.balance_check_ok, b.error, b.used_ocr,
-               b.created_at
+               b.extraction_note, b.created_at
         FROM bank_statement b JOIN client c ON c.id = b.client_id
         WHERE b.id = $1 AND c.owner_id = $2
         """,

@@ -23,6 +23,7 @@ interface ReconItem {
 }
 
 interface ReconResult {
+  id: string;
   summary: { counts: Record<string, number>; [k: string]: unknown };
   items: ReconItem[];
 }
@@ -169,6 +170,12 @@ export function ReconWorkbench({ clients }: { clients: ClientSummary[] }) {
                 {(result.summary.tax_at_risk as number).toLocaleString("en-IN")}
               </span>
             )}
+            <a
+              href={`/api/registers/reconciliations/${result.id}/excel`}
+              className="rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-emerald-700"
+            >
+              ↓ Excel
+            </a>
           </div>
 
           <ul className="divide-y divide-black/5 text-sm dark:divide-white/10">

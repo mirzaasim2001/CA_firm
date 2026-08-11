@@ -3,6 +3,7 @@ import { api, ApiError, type ClientSummary, type ToolsStatus } from "@/lib/api";
 import { Card, Shell } from "@/components/shell";
 import { ReconWorkbench } from "@/components/recon-workbench";
 import { BankUpload } from "@/components/bank-upload";
+import { RegisterPanel } from "@/components/register-panel";
 import { AskPanel } from "@/components/ask-panel";
 import { KnowledgePanel } from "@/components/knowledge-panel";
 import { WorkingPaperPanel } from "@/components/working-paper-panel";
@@ -10,6 +11,12 @@ import { WorkingPaperPanel } from "@/components/working-paper-panel";
 export const dynamic = "force-dynamic";
 
 const TOOLS = [
+  {
+    key: "register_builder",
+    name: "Documents → Excel register",
+    blurb:
+      "Upload a pile of invoices — PDFs, scans, phone photos — and get a purchase or sales register as a formatted spreadsheet. Every invoice is validated: GSTIN check digit, whether it foots, and whether the tax split is consistent. Rows that fail land on their own sheet.",
+  },
   {
     key: "bank_parser",
     name: "Bank statement parser",
@@ -111,6 +118,16 @@ export default async function Tools() {
           );
         })}
       </section>
+
+      <Card
+        title="Documents → Excel register"
+        hint="invoices in, purchase/sales register out"
+      >
+        <RegisterPanel
+          clients={clients}
+          enabled={!!status.tools.bank_parser?.available}
+        />
+      </Card>
 
       <Card
         title="GST reconciliation"

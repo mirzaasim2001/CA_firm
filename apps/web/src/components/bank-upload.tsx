@@ -136,6 +136,12 @@ export function BankUpload({
             <span className="tabular-nums text-neutral-500 dark:text-neutral-400">
               {result.transaction_count} rows
             </span>
+            <a
+              href={`/api/registers/bank-statements/${result.id}/excel`}
+              className="ml-auto rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-emerald-700"
+            >
+              ↓ Excel
+            </a>
             {result.used_ocr && (
               <span className="rounded bg-violet-50 px-1.5 py-0.5 text-[11px] font-medium text-violet-700 dark:bg-violet-950/50 dark:text-violet-300">
                 read by OCR — check figures

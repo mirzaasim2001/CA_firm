@@ -143,6 +143,8 @@ CREATE TABLE IF NOT EXISTS bank_statement (
     balance_check_ok BOOLEAN,
     -- OCR output is lossy, so downstream review should weigh it differently.
     used_ocr        BOOLEAN NOT NULL DEFAULT FALSE,
+    -- Set when fewer rows came back than the document visibly contains.
+    extraction_note TEXT,
     error           TEXT,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     parsed_at       TIMESTAMPTZ
@@ -244,3 +246,52 @@ ALTER TABLE bank_statement ADD COLUMN IF NOT EXISTS used_ocr BOOLEAN NOT NULL DE
 -- Full-text retrieval for the knowledge assistant.
 CREATE INDEX IF NOT EXISTS kb_chunk_fts_idx ON kb_chunk
     USING GIN (to_tsvector('english', content));
+
+ALTER TABLE bank_statement ADD COLUMN IF NOT EXISTS extraction_note TEXT;
+
+-- ------------------------------------------------- document batches
+
+-- A batch of uploaded invoices/vouchers turned into a register.
+CREATE TABLE IF NOT EXISTS document_batch (
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    client_id   UUID NOT NULL REFERENCES client(id) ON DELETE CASCADE,
+    kind        TEXT NOT NULL DEFAULT 'purchase',  -- purchase | sales
+    status      parse_status NOT NULL DEFAULT 'pending',
+    summary     JSONB,
+    error       TEXT,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    completed_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS document_batch_client_idx
+    ON document_batch(client_id, created_at DESC);
+
+-- One row per invoice found. A single uploaded file may yield several.
+CREATE TABLE IF NOT EXISTS extracted_invoice (
+    id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    batch_id      UUID NOT NULL REFERENCES document_batch(id) ON DELETE CASCADE,
+    document_id   UUID REFERENCES document(id) ON DELETE SET NULL,
+    source_file   TEXT NOT NULL,
+    party_name    TEXT,
+    gstin         TEXT,
+    invoice_no    TEXT,
+    invoice_date  DATE,
+    taxable_value NUMERIC(18,2),
+    cgst          NUMERIC(18,2),
+    sgst          NUMERIC(18,2),
+    igst          NUMERIC(18,2),
+    cess          NUMERIC(18,2),
+    total_value   NUMERIC(18,2),
+    place_of_supply TEXT,
+    hsn_sac       TEXT,
+    reverse_charge BOOLEAN NOT NULL DEFAULT FALSE,
+    confidence    REAL,
+    used_ocr      BOOLEAN NOT NULL DEFAULT FALSE,
+    -- Deterministic validation failures: footing, GSTIN checksum, tax split.
+    issues        TEXT[],
+    raw           JSONB,
+    row_index     INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS extracted_invoice_batch_idx
+    ON extracted_invoice(batch_id, row_index);
